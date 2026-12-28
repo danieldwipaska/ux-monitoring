@@ -1,26 +1,27 @@
 import { NextRequest } from 'next/server';
+import mongoose from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ApiKey from '@/models/ApiKey';
-import { authenticateUser, createErrorResponse, createSuccessResponse } from '@/lib/middleware';
+import { requireSuperUser, createErrorResponse, createSuccessResponse } from '@/lib/middleware';
 
-// DELETE an API key
+// DELETE an API key (super_user only)
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await authenticateUser(request);
-    
-    if (!auth) {
-      return createErrorResponse('Unauthorized', 401);
-    }
+    const auth = await requireSuperUser(request);
+    if (auth.error) return auth.error;
 
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return createErrorResponse('Invalid API key ID', 400);
+    }
 
     await connectDB();
-    
-    const apiKey = await ApiKey.findOne({ _id: id, userId: auth.userId });
-    
+
+    const apiKey = await ApiKey.findById(id);
+
     if (!apiKey) {
       return createErrorResponse('API key not found', 404);
     }
@@ -34,25 +35,29 @@ export async function DELETE(
   }
 }
 
-// PATCH toggle API key active status
+// PATCH toggle API key active status (super_user only)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await authenticateUser(request);
-    
-    if (!auth) {
-      return createErrorResponse('Unauthorized', 401);
-    }
+    const auth = await requireSuperUser(request);
+    if (auth.error) return auth.error;
 
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return createErrorResponse('Invalid API key ID', 400);
+    }
+
     const { isActive } = await request.json();
+    if (typeof isActive !== 'boolean') {
+      return createErrorResponse('isActive must be a boolean', 400);
+    }
 
     await connectDB();
-    
-    const apiKey = await ApiKey.findOne({ _id: id, userId: auth.userId });
-    
+
+    const apiKey = await ApiKey.findById(id);
+
     if (!apiKey) {
       return createErrorResponse('API key not found', 404);
     }

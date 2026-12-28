@@ -33,9 +33,12 @@ export async function POST(request: NextRequest) {
       return createErrorResponse('Invalid credentials', 401);
     }
 
+    const role = user.role === 'super_user' ? 'super_user' : 'user';
+
     const token = generateToken({
       userId: user._id.toString(),
       email: user.email,
+      role,
     });
 
     const response = createSuccessResponse({
@@ -44,6 +47,7 @@ export async function POST(request: NextRequest) {
         id: user._id,
         email: user.email,
         name: user.name,
+        role,
       },
     });
 

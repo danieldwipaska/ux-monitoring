@@ -1,14 +1,12 @@
 import { NextRequest } from 'next/server';
-import mongoose from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import Log from '@/models/Log';
 import { authenticateUser, createErrorResponse, createSuccessResponse } from '@/lib/middleware';
 import { subDays, subMonths, startOfDay, startOfWeek } from 'date-fns';
 
-async function getLogsByTimeRange(startDate: Date, endDate: Date, groupBy: 'day' | 'month', ownerId: string, source?: string) {
+async function getLogsByTimeRange(startDate: Date, endDate: Date, groupBy: 'day' | 'month', source?: string) {
   const match: any = {
     timestamp: { $gte: startDate, $lte: endDate },
-    ownerId: new mongoose.Types.ObjectId(ownerId),
   };
 
   if (source) {
@@ -46,9 +44,8 @@ async function getLogsByTimeRange(startDate: Date, endDate: Date, groupBy: 'day'
   ]);
 }
 
-async function getSummaryStats(ownerId: string, source?: string) {
-  const ownerObjectId = new mongoose.Types.ObjectId(ownerId);
-  const match: any = { ownerId: ownerObjectId };
+async function getSummaryStats(source?: string) {
+  const match: any = {};
   if (source) {
     match.source = source;
   }
@@ -157,17 +154,17 @@ export async function GET(request: NextRequest) {
     
     // Get last 30 days data
     const thirtyDaysAgo = subDays(new Date(), 30);
-    const dailyLogs = await getLogsByTimeRange(thirtyDaysAgo, new Date(), 'day', auth.userId, source);
+    const dailyLogs = await getLogsByTimeRange(thirtyDaysAgo, new Date(), 'day', source);
     
     // Get last 12 months data
     const oneYearAgo = subMonths(new Date(), 12);
-    const monthlyLogs = await getLogsByTimeRange(oneYearAgo, new Date(), 'month', auth.userId, source);
+    const monthlyLogs = await getLogsByTimeRange(oneYearAgo, new Date(), 'month', source);
 
     // Get summary statistics
-    const summary = await getSummaryStats(auth.userId, source);
+    const summary = await getSummaryStats(source);
 
     // Get available sources for filter
-    const sources = await Log.distinct('source', { ownerId: auth.userId });
+    const sources = await Log.distinct('source');
 
     return createSuccessResponse({
       daily: dailyLogs,

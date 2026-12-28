@@ -1,10 +1,13 @@
 import mongoose, { Schema, model, models } from 'mongoose';
 
+export type UserRole = 'super_user' | 'user';
+
 export interface IUser {
   _id: string;
   email: string;
   password: string;
   name: string;
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,6 +30,12 @@ const UserSchema = new Schema<IUser>(
       type: String,
       required: [true, 'Name is required'],
       trim: true,
+    },
+    role: {
+      type: String,
+      enum: ['super_user', 'user'],
+      default: 'user',
+      required: true,
     },
   },
   {

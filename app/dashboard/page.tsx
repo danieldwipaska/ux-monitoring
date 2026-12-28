@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Info, AlertTriangle, XCircle, Bug, Search, Filter, RefreshCw, ChevronDown } from 'lucide-react';
 import { format } from 'date-fns';
+import { useAuth } from '@/components/AuthContext';
 
 interface Log {
   _id: string;
@@ -24,6 +25,7 @@ const levelConfig = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { isSuperUser } = useAuth();
   const [logs, setLogs] = useState<Log[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -57,7 +59,7 @@ export default function DashboardPage() {
       const data = await response.json();
       
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to delete logs');
+        throw new Error(data.error || data.message || 'Failed to delete logs');
       }
 
       setDeleteMessage({
@@ -152,38 +154,40 @@ export default function DashboardPage() {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-bold">Logs</h1>
-          <div className="relative group">
-            <button 
-              className="flex items-center px-3 py-2 text-sm bg-red-50 text-red-600 rounded-md border border-red-200 hover:bg-red-100 disabled:opacity-50"
-              disabled={isDeleting}
-            >
-              Delete Old Logs
-              <ChevronDown className="ml-1 w-4 h-4" />
-            </button>
-            <div className="absolute left-0 mt-1 w-48 bg-white rounded-md shadow-lg py-1 z-10 hidden group-hover:block">
+          {isSuperUser && (
+            <div className="relative group">
               <button 
-                onClick={() => deleteOldLogs('2weeks')}
-                className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                className="flex items-center px-3 py-2 text-sm bg-red-50 text-red-600 rounded-md border border-red-200 hover:bg-red-100 disabled:opacity-50"
                 disabled={isDeleting}
               >
-                Older than 2 weeks
+                Delete Old Logs
+                <ChevronDown className="ml-1 w-4 h-4" />
               </button>
-              <button 
-                onClick={() => deleteOldLogs('1month')}
-                className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-                disabled={isDeleting}
-              >
-                Older than 1 month
-              </button>
-              <button 
-                onClick={() => deleteOldLogs('3months')}
-                className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-                disabled={isDeleting}
-              >
-                Older than 3 months
-              </button>
+              <div className="absolute left-0 mt-1 w-48 bg-white rounded-md shadow-lg py-1 z-10 hidden group-hover:block">
+                <button 
+                  onClick={() => deleteOldLogs('2weeks')}
+                  className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  disabled={isDeleting}
+                >
+                  Older than 2 weeks
+                </button>
+                <button 
+                  onClick={() => deleteOldLogs('1month')}
+                  className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  disabled={isDeleting}
+                >
+                  Older than 1 month
+                </button>
+                <button 
+                  onClick={() => deleteOldLogs('3months')}
+                  className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  disabled={isDeleting}
+                >
+                  Older than 3 months
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <button
           onClick={fetchLogs}

@@ -6,12 +6,17 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Public routes
-  const publicRoutes = ['/login', '/api/auth/login', '/api/auth/register'];
+  const publicRoutes = ['/login', '/register', '/api/auth/login', '/api/auth/register'];
   const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
 
   // API routes that require API key (not user auth)
   const apiKeyRoutes = ['/api/logs'];
   const isApiKeyRoute = apiKeyRoutes.some(route => pathname.startsWith(route)) && request.method === 'POST';
+
+  // Redirect to dashboard if logged in and trying to access login or register
+  if (token && (pathname === '/login' || pathname === '/register')) {
+    return NextResponse.redirect(new URL('/dashboard', request.url));
+  }
 
   // Allow public routes and API key routes
   if (isPublicRoute || isApiKeyRoute) {
@@ -21,11 +26,6 @@ export function middleware(request: NextRequest) {
   // Redirect to login if no token and trying to access protected route
   if (!token && pathname.startsWith('/dashboard')) {
     return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  // Redirect to dashboard if logged in and trying to access login
-  if (token && pathname === '/login') {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
   return NextResponse.next();

@@ -2,19 +2,25 @@ import { NextRequest } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import ApiKey from '@/models/ApiKey';
 import { generateApiKey } from '@/lib/auth';
-import { authenticateUser, createErrorResponse, createSuccessResponse } from '@/lib/middleware';
+import {
+  authenticateUser,
+  requireSuperUser,
+  createErrorResponse,
+  createSuccessResponse,
+} from '@/lib/middleware';
 
-// GET all API keys for the authenticated user
+// GET all shared API keys (accessible by all authenticated users)
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateUser(request);
-    
+
     if (!auth) {
       return createErrorResponse('Unauthorized', 401);
     }
 
     await connectDB();
-    const apiKeys = await ApiKey.find({ userId: auth.userId })
+    const apiKeys = await ApiKey.find()
+      .populate('userId', 'name email')
       .select('-__v')
       .sort({ createdAt: -1 });
 
@@ -25,42 +31,42 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST create a new API key
+// POST create a new API key (super_user only)
 export async function POST(request: NextRequest) {
   try {
-    const auth = await authenticateUser(request);
-    
-    if (!auth) {
-      return createErrorResponse('Unauthorized', 401);
-    }
+    const auth = await requireSuperUser(request);
+    if (auth.error) return auth.error;
 
     const { name } = await request.json();
 
-    if (!name) {
+    if (!name || !String(name).trim()) {
       return createErrorResponse('API key name is required', 400);
     }
 
     await connectDB();
-    
+
     const key = generateApiKey();
-    
+
     const apiKey = await ApiKey.create({
-      name,
+      name: String(name).trim(),
       key,
-      userId: auth.userId,
+      userId: auth.user.userId,
       isActive: true,
     });
 
-    return createSuccessResponse({
-      message: 'API key created successfully',
-      apiKey: {
-        id: apiKey._id,
-        name: apiKey.name,
-        key: apiKey.key,
-        isActive: apiKey.isActive,
-        createdAt: apiKey.createdAt,
+    return createSuccessResponse(
+      {
+        message: 'API key created successfully',
+        apiKey: {
+          id: apiKey._id,
+          name: apiKey.name,
+          key: apiKey.key,
+          isActive: apiKey.isActive,
+          createdAt: apiKey.createdAt,
+        },
       },
-    }, 201);
+      201
+    );
   } catch (error) {
     console.error('Create API key error:', error);
     return createErrorResponse('Internal server error', 500);

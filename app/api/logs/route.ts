@@ -5,6 +5,7 @@ import Log from "@/models/Log";
 import {
   authenticateUser,
   authenticateAppToken,
+  requireSuperUser,
   createErrorResponse,
   createSuccessResponse,
 } from "@/lib/middleware";
@@ -32,7 +33,6 @@ export async function GET(request: NextRequest) {
 
     const query: any = {
       timestamp: {},
-      ownerId: auth.userId,
     };
 
     // Add date range filtering
@@ -91,14 +91,11 @@ export async function GET(request: NextRequest) {
 }
 
 // POST create a new log (requires API key authentication)
-// DELETE logs older than specified period
+// DELETE logs older than specified period (super_user only)
 export async function DELETE(request: NextRequest) {
   try {
-    const auth = await authenticateUser(request);
-
-    if (!auth) {
-      return createErrorResponse("Unauthorized", 401);
-    }
+    const auth = await requireSuperUser(request);
+    if (auth.error) return auth.error;
 
     const { period } = await request.json();
     
@@ -125,9 +122,8 @@ export async function DELETE(request: NextRequest) {
         return createErrorResponse("Invalid period", 400);
     }
 
-    const result = await Log.deleteMany({ 
+    const result = await Log.deleteMany({
       timestamp: { $lt: cutoffDate },
-      ownerId: auth.userId
     });
 
     return createSuccessResponse({

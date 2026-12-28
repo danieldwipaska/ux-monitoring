@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from './auth';
 import { verifyAppToken } from './app-auth';
+import connectDB from './mongodb';
+import User, { UserRole } from '@/models/User';
 
-export async function authenticateUser(request: NextRequest): Promise<{ userId: string; email: string } | null> {
+export interface AuthenticatedUser {
+  userId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export async function authenticateUser(request: NextRequest): Promise<AuthenticatedUser | null> {
   const token = request.cookies.get('auth-token')?.value;
   
   if (!token) {
@@ -10,7 +19,41 @@ export async function authenticateUser(request: NextRequest): Promise<{ userId: 
   }
 
   const payload = verifyToken(token);
-  return payload;
+  if (!payload || !payload.userId) {
+    return null;
+  }
+
+  await connectDB();
+  const user = await User.findById(payload.userId)
+    .select('email name role')
+    .lean<{ _id: any; email: string; name: string; role?: UserRole }>();
+
+  if (!user) {
+    return null;
+  }
+
+  return {
+    userId: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    role: user.role === 'super_user' ? 'super_user' : 'user',
+  };
+}
+
+export async function requireSuperUser(
+  request: NextRequest
+): Promise<{ user: AuthenticatedUser; error?: never } | { user?: never; error: NextResponse }> {
+  const user = await authenticateUser(request);
+
+  if (!user) {
+    return { error: createErrorResponse('Unauthorized', 401) };
+  }
+
+  if (user.role !== 'super_user') {
+    return { error: createErrorResponse('Forbidden: Super user access required', 403) };
+  }
+
+  return { user };
 }
 
 export async function authenticateAppToken(request: NextRequest): Promise<{ apiKeyId: string; ownerId: string } | null> {
