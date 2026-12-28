@@ -1,8 +1,32 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import { hashPassword, generateToken } from '@/lib/auth';
 import { createErrorResponse, createSuccessResponse } from '@/lib/middleware';
+
+// Serialize initial registration attempts within the process to prevent race conditions
+let registrationLock: Promise<void> = Promise.resolve();
+
+function withRegistrationLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = registrationLock;
+  let release!: () => void;
+  registrationLock = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  return previous.then(fn).finally(() => release());
+}
+
+export async function GET() {
+  try {
+    await connectDB();
+    const userCount = await User.countDocuments();
+    return createSuccessResponse({ canRegister: userCount === 0 });
+  } catch (error) {
+    console.error('Check registration status error:', error);
+    return createErrorResponse('Internal server error', 500);
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,38 +36,68 @@ export async function POST(request: NextRequest) {
       return createErrorResponse('Email, password, and name are required', 400);
     }
 
-    if (password.length < 6) {
+    if (typeof password !== 'string' || password.length < 6) {
       return createErrorResponse('Password must be at least 6 characters', 400);
     }
 
     await connectDB();
-    
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
+
+    const result = await withRegistrationLock(async () => {
+      const userCount = await User.countDocuments();
+      if (userCount > 0) {
+        return { closed: true as const };
+      }
+
+      const normalizedEmail = String(email).toLowerCase().trim();
+      const existingUser = await User.findOne({ email: normalizedEmail });
+      if (existingUser) {
+        return { duplicate: true as const };
+      }
+
+      const hashedPassword = await hashPassword(password);
+
+      // First and only public registration always creates a super_user
+      const user = await User.create({
+        email: normalizedEmail,
+        password: hashedPassword,
+        name: String(name).trim(),
+        role: 'super_user',
+      });
+
+      return { user };
+    });
+
+    if ('closed' in result) {
+      return createErrorResponse(
+        'Registration is closed. A super user already exists. Please contact a super user to create an account.',
+        403
+      );
+    }
+
+    if ('duplicate' in result) {
       return createErrorResponse('User already exists', 400);
     }
 
-    const hashedPassword = await hashPassword(password);
-    
-    const user = await User.create({
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      name,
-    });
+    const { user } = result;
 
     const token = generateToken({
       userId: user._id.toString(),
       email: user.email,
+      role: user.role,
     });
 
-    const response = createSuccessResponse({
-      message: 'Registration successful',
-      user: {
-        id: user._id,
-        email: user.email,
-        name: user.name,
+    const response = createSuccessResponse(
+      {
+        message: 'Super user registration successful',
+        user: {
+          id: user._id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        },
       },
-    }, 201);
+      201
+    );
 
     response.cookies.set('auth-token', token, {
       httpOnly: true,

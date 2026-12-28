@@ -26,6 +26,7 @@ const UserSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, minlength: 6 },
     name: { type: String, required: true, trim: true },
+    role: { type: String, enum: ['super_user', 'user'], default: 'user', required: true },
   },
   { timestamps: true }
 );
@@ -199,7 +200,7 @@ async function seed() {
   await mongoose.connect(MONGODB_URI);
   console.log('✅ Connected to MongoDB');
 
-  // Find or create a seed user
+  // Find or create a seed super user
   let user = await User.findOne({ email: 'seed@example.com' });
   if (!user) {
     const bcrypt = await import('bcryptjs');
@@ -207,11 +208,16 @@ async function seed() {
     user = await User.create({
       email: 'seed@example.com',
       password: hashedPassword,
-      name: 'Seed User',
+      name: 'Seed Super User',
+      role: 'super_user',
     });
-    console.log('✅ Created seed user: seed@example.com / password123');
+    console.log('✅ Created seed super user: seed@example.com / password123');
   } else {
-    console.log('✅ Using existing seed user: seed@example.com');
+    if (user.role !== 'super_user') {
+      user.role = 'super_user';
+      await user.save();
+    }
+    console.log('✅ Using existing seed super user: seed@example.com');
   }
 
   // Find or create a seed API key

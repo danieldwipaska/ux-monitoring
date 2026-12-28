@@ -6,16 +6,20 @@ import { authenticateUser, createErrorResponse, createSuccessResponse } from '@/
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateUser(request);
-    
+
     if (!auth) {
-      return createErrorResponse('Unauthorized', 401);
+      const response = createErrorResponse('Unauthorized', 401);
+      response.cookies.delete('auth-token');
+      return response;
     }
 
     await connectDB();
     const user = await User.findById(auth.userId).select('-password');
 
     if (!user) {
-      return createErrorResponse('User not found', 404);
+      const response = createErrorResponse('User not found', 404);
+      response.cookies.delete('auth-token');
+      return response;
     }
 
     return createSuccessResponse({
@@ -23,6 +27,7 @@ export async function GET(request: NextRequest) {
         id: user._id,
         email: user.email,
         name: user.name,
+        role: user.role === 'super_user' ? 'super_user' : 'user',
         createdAt: user.createdAt,
       },
     });

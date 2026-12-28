@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Key, Plus, Trash2, Copy, Check, AlertCircle, Power } from 'lucide-react';
+import { Key, Plus, Trash2, Copy, Check, AlertCircle, Power, Lock } from 'lucide-react';
 import { format } from 'date-fns';
+import { useAuth } from '@/components/AuthContext';
 
 interface ApiKey {
   _id: string;
@@ -12,10 +13,16 @@ interface ApiKey {
   isActive: boolean;
   lastUsed?: string;
   createdAt: string;
+  userId?: {
+    _id?: string;
+    name?: string;
+    email?: string;
+  };
 }
 
 export default function ApiKeysPage() {
   const router = useRouter();
+  const { isSuperUser } = useAuth();
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -92,8 +99,9 @@ export default function ApiKeysPage() {
         method: 'DELETE',
       });
 
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error('Failed to delete API key');
+        throw new Error(data.error || 'Failed to delete API key');
       }
 
       fetchApiKeys();
@@ -110,8 +118,9 @@ export default function ApiKeysPage() {
         body: JSON.stringify({ isActive: !isActive }),
       });
 
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error('Failed to update API key');
+        throw new Error(data.error || 'Failed to update API key');
       }
 
       fetchApiKeys();
@@ -132,16 +141,27 @@ export default function ApiKeysPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">API Keys</h1>
-          <p className="text-gray-600 mt-1">Manage API keys for your applications</p>
+          <p className="text-gray-600 mt-1">
+            {isSuperUser ? 'Manage API keys for your applications' : 'View shared application API keys'}
+          </p>
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-md"
-        >
-          <Plus className="w-4 h-4" />
-          Create API Key
-        </button>
+        {isSuperUser && (
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-md"
+          >
+            <Plus className="w-4 h-4" />
+            Create API Key
+          </button>
+        )}
       </div>
+
+      {!isSuperUser && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-center gap-3 text-sm text-amber-900">
+          <Lock className="w-4 h-4 text-amber-600 flex-shrink-0" />
+          <span>Read-only access: Only Super Users can create, activate/deactivate, or delete API keys.</span>
+        </div>
+      )}
 
       {/* Error Message */}
       {error && (
@@ -204,13 +224,15 @@ export default function ApiKeysPage() {
           <div className="p-12 text-center">
             <Key className="w-12 h-12 text-gray-400 mx-auto mb-4" />
             <p className="text-gray-600 mb-4">No API keys yet</p>
-            <button
-              onClick={() => setShowCreateModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              Create your first API key
-            </button>
+            {isSuperUser && (
+              <button
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                Create your first API key
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-gray-200">
@@ -248,31 +270,36 @@ export default function ApiKeysPage() {
                     </div>
                     <div className="flex flex-wrap gap-4 text-sm text-gray-600">
                       <span>Created: {format(new Date(apiKey.createdAt), 'MMM dd, yyyy')}</span>
+                      {apiKey.userId?.name && (
+                        <span>Created by: {apiKey.userId.name}</span>
+                      )}
                       {apiKey.lastUsed && (
                         <span>Last used: {format(new Date(apiKey.lastUsed), 'MMM dd, yyyy HH:mm')}</span>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleToggleActive(apiKey._id, apiKey.isActive)}
-                      className={`p-2 rounded-lg transition-all ${
-                        apiKey.isActive
-                          ? 'text-green-600 hover:bg-green-50'
-                          : 'text-gray-400 hover:bg-gray-100'
-                      }`}
-                      title={apiKey.isActive ? 'Deactivate' : 'Activate'}
-                    >
-                      <Power className="w-5 h-5" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteKey(apiKey._id)}
-                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                      title="Delete API key"
-                    >
-                      <Trash2 className="w-5 h-5" />
-                    </button>
-                  </div>
+                  {isSuperUser && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleToggleActive(apiKey._id, apiKey.isActive)}
+                        className={`p-2 rounded-lg transition-all ${
+                          apiKey.isActive
+                            ? 'text-green-600 hover:bg-green-50'
+                            : 'text-gray-400 hover:bg-gray-100'
+                        }`}
+                        title={apiKey.isActive ? 'Deactivate' : 'Activate'}
+                      >
+                        <Power className="w-5 h-5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteKey(apiKey._id)}
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                        title="Delete API key"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
