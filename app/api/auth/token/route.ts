@@ -2,29 +2,41 @@ import { NextRequest } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import ApiKey from '@/models/ApiKey';
 import { generateAppAccessToken, generateAppRefreshToken } from '@/lib/app-auth';
+import { apiRateLimiter, getClientIp } from '@/lib/rate-limiter';
 import { createErrorResponse, createSuccessResponse } from '@/lib/middleware';
 
 export async function POST(request: NextRequest) {
   try {
-    let apiKey = request.headers.get('x-api-key');
-    
+    const ip = getClientIp(request);
+    const rateLimitResult = apiRateLimiter(`token:ip:${ip}`);
+    if (!rateLimitResult.allowed) {
+      return createErrorResponse('Too many token requests. Please try again later.', 429);
+    }
+
+    let apiKey: unknown = request.headers.get('x-api-key');
+
     if (!apiKey) {
       try {
         const body = await request.json();
-        apiKey = body.apiKey;
-      } catch (e) {
+        apiKey = body?.apiKey;
+      } catch {
         // Body might be empty or invalid json
       }
     }
 
-    if (!apiKey) {
-      return createErrorResponse('API key is required. Provide it in the x-api-key header or request body.', 400);
+    if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.length > 256) {
+      return createErrorResponse(
+        'API key is required. Provide a valid string in the x-api-key header or request body.',
+        400
+      );
     }
 
+    const trimmedKey = apiKey.trim();
+
     await connectDB();
-    
-    const apiKeyDoc = await ApiKey.findOne({ key: apiKey, isActive: true });
-    
+
+    const apiKeyDoc = await ApiKey.findOne({ key: trimmedKey, isActive: true });
+
     if (!apiKeyDoc) {
       return createErrorResponse('Invalid or inactive API key', 401);
     }

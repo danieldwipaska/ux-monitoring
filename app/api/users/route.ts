@@ -4,6 +4,8 @@ import User, { UserRole } from '@/models/User';
 import { hashPassword } from '@/lib/auth';
 import { requireSuperUser, createErrorResponse, createSuccessResponse } from '@/lib/middleware';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // GET all users (super_user only)
 export async function GET(request: NextRequest) {
   try {
@@ -38,24 +40,46 @@ export async function POST(request: NextRequest) {
     const auth = await requireSuperUser(request);
     if (auth.error) return auth.error;
 
-    const { name, email, password, role } = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
 
-    if (!name || !email || !password) {
+    const { name, email, password, role } = body ?? {};
+
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
       return createErrorResponse('Name, email, and password are required', 400);
     }
 
-    if (typeof password !== 'string' || password.length < 6) {
-      return createErrorResponse('Password must be at least 6 characters', 400);
+    const trimmedName = name.trim();
+    const normalizedEmail = email.toLowerCase().trim();
+
+    if (!trimmedName || !normalizedEmail || !password) {
+      return createErrorResponse('Name, email, and password are required', 400);
     }
 
-    const targetRole: UserRole = role === 'super_user' ? 'super_user' : role === 'user' || !role ? 'user' : ('' as UserRole);
+    if (trimmedName.length > 100) {
+      return createErrorResponse('Name must be at most 100 characters', 400);
+    }
+
+    if (normalizedEmail.length > 254 || !EMAIL_REGEX.test(normalizedEmail)) {
+      return createErrorResponse('Please provide a valid email address', 400);
+    }
+
+    if (password.length < 6 || password.length > 128) {
+      return createErrorResponse('Password must be between 6 and 128 characters', 400);
+    }
+
     if (role !== undefined && role !== 'super_user' && role !== 'user') {
       return createErrorResponse('Invalid role. Must be super_user or user', 400);
     }
 
+    const targetRole: UserRole = role === 'super_user' ? 'super_user' : 'user';
+
     await connectDB();
 
-    const normalizedEmail = String(email).toLowerCase().trim();
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return createErrorResponse('User with this email already exists', 400);
@@ -64,7 +88,7 @@ export async function POST(request: NextRequest) {
     const hashedPassword = await hashPassword(password);
 
     const newUser = await User.create({
-      name: String(name).trim(),
+      name: trimmedName,
       email: normalizedEmail,
       password: hashedPassword,
       role: targetRole,

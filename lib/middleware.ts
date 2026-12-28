@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { verifyToken } from './auth';
 import { verifyAppToken } from './app-auth';
 import connectDB from './mongodb';
 import User, { UserRole } from '@/models/User';
+import ApiKey from '@/models/ApiKey';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -19,7 +21,7 @@ export async function authenticateUser(request: NextRequest): Promise<Authentica
   }
 
   const payload = verifyToken(token);
-  if (!payload || !payload.userId) {
+  if (!payload || !payload.userId || !mongoose.Types.ObjectId.isValid(payload.userId)) {
     return null;
   }
 
@@ -63,10 +65,21 @@ export async function authenticateAppToken(request: NextRequest): Promise<{ apiK
     return null;
   }
 
-  const token = authHeader.split(' ')[1];
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return null;
+  }
+
   const payload = verifyAppToken(token, 'access');
   
-  if (!payload || !payload.apiKeyId || !payload.ownerId) {
+  if (!payload || !payload.apiKeyId || !payload.ownerId || !mongoose.Types.ObjectId.isValid(payload.apiKeyId)) {
+    return null;
+  }
+
+  // Ensure the API key still exists and has not been deactivated/revoked
+  await connectDB();
+  const activeKey = await ApiKey.exists({ _id: payload.apiKeyId, isActive: true });
+  if (!activeKey) {
     return null;
   }
 

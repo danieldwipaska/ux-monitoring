@@ -150,7 +150,8 @@ export async function GET(request: NextRequest) {
     await connectDB();
 
     const { searchParams } = new URL(request.url);
-    const source = searchParams.get('source') || undefined;
+    const rawSource = searchParams.get('source');
+    const source = rawSource ? rawSource.slice(0, 128) : undefined;
     
     // Get last 30 days data
     const thirtyDaysAgo = subDays(new Date(), 30);

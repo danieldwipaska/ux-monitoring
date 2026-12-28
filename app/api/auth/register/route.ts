@@ -2,7 +2,10 @@ import { NextRequest } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import { hashPassword, generateToken } from '@/lib/auth';
+import { authRateLimiter, getClientIp } from '@/lib/rate-limiter';
 import { createErrorResponse, createSuccessResponse } from '@/lib/middleware';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Serialize initial registration attempts within the process to prevent race conditions
 let registrationLock: Promise<void> = Promise.resolve();
@@ -30,14 +33,42 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password, name } = await request.json();
+    const ip = getClientIp(request);
+    const rateLimitResult = authRateLimiter(`register:ip:${ip}`);
+    if (!rateLimitResult.allowed) {
+      return createErrorResponse('Too many registration attempts. Please try again later.', 429);
+    }
 
-    if (!email || !password || !name) {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
+
+    const { email, password, name } = body ?? {};
+
+    if (typeof email !== 'string' || typeof password !== 'string' || typeof name !== 'string') {
       return createErrorResponse('Email, password, and name are required', 400);
     }
 
-    if (typeof password !== 'string' || password.length < 6) {
-      return createErrorResponse('Password must be at least 6 characters', 400);
+    const normalizedEmail = email.toLowerCase().trim();
+    const trimmedName = name.trim();
+
+    if (!normalizedEmail || !trimmedName || !password) {
+      return createErrorResponse('Email, password, and name are required', 400);
+    }
+
+    if (normalizedEmail.length > 254 || !EMAIL_REGEX.test(normalizedEmail)) {
+      return createErrorResponse('Please provide a valid email address', 400);
+    }
+
+    if (trimmedName.length > 100) {
+      return createErrorResponse('Name must be at most 100 characters', 400);
+    }
+
+    if (password.length < 6 || password.length > 128) {
+      return createErrorResponse('Password must be between 6 and 128 characters', 400);
     }
 
     await connectDB();
@@ -48,7 +79,6 @@ export async function POST(request: NextRequest) {
         return { closed: true as const };
       }
 
-      const normalizedEmail = String(email).toLowerCase().trim();
       const existingUser = await User.findOne({ email: normalizedEmail });
       if (existingUser) {
         return { duplicate: true as const };
@@ -60,7 +90,7 @@ export async function POST(request: NextRequest) {
       const user = await User.create({
         email: normalizedEmail,
         password: hashedPassword,
-        name: String(name).trim(),
+        name: trimmedName,
         role: 'super_user',
       });
 

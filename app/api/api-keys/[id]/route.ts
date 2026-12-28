@@ -49,7 +49,14 @@ export async function PATCH(
       return createErrorResponse('Invalid API key ID', 400);
     }
 
-    const { isActive } = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
+
+    const { isActive } = body ?? {};
     if (typeof isActive !== 'boolean') {
       return createErrorResponse('isActive must be a boolean', 400);
     }

@@ -254,19 +254,21 @@ export default function ApiKeysPage() {
                     </div>
                     <div className="flex items-center gap-2 mb-3">
                       <code className="text-sm font-mono text-gray-600 bg-gray-100 px-3 py-1 rounded">
-                        {apiKey.key.substring(0, 20)}...
+                        {isSuperUser ? `${apiKey.key.substring(0, 20)}...` : apiKey.key}
                       </code>
-                      <button
-                        onClick={() => copyToClipboard(apiKey.key)}
-                        className="p-1.5 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-all"
-                        title="Copy API key"
-                      >
-                        {copiedKey === apiKey.key ? (
-                          <Check className="w-4 h-4 text-green-600" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
+                      {isSuperUser && (
+                        <button
+                          onClick={() => copyToClipboard(apiKey.key)}
+                          className="p-1.5 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-all"
+                          title="Copy API key"
+                        >
+                          {copiedKey === apiKey.key ? (
+                            <Check className="w-4 h-4 text-green-600" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-4 text-sm text-gray-600">
                       <span>Created: {format(new Date(apiKey.createdAt), 'MMM dd, yyyy')}</span>
