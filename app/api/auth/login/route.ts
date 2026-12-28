@@ -1,28 +1,46 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import { verifyPassword, generateToken } from '@/lib/auth';
-import { authRateLimiter } from '@/lib/rate-limiter';
+import { authRateLimiter, authAccountRateLimiter, getClientIp } from '@/lib/rate-limiter';
 import { createErrorResponse, createSuccessResponse } from '@/lib/middleware';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
-    
-    // Rate limiting
-    const rateLimitResult = authRateLimiter(ip);
-    if (!rateLimitResult.allowed) {
+    const ip = getClientIp(request);
+
+    // Rate limiting by IP
+    const ipLimit = authRateLimiter(`login:ip:${ip}`);
+    if (!ipLimit.allowed) {
       return createErrorResponse('Too many login attempts. Please try again later.', 429);
     }
 
-    const { email, password } = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
 
-    if (!email || !password) {
+    const { email, password } = body ?? {};
+
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return createErrorResponse('Email and password are required', 400);
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
+    if (normalizedEmail.length > 254 || password.length > 128) {
+      return createErrorResponse('Invalid credentials', 401);
+    }
+
+    // Secondary rate limit per target account email to mitigate IP-rotation brute force
+    const accountLimit = authAccountRateLimiter(`login:email:${normalizedEmail}`);
+    if (!accountLimit.allowed) {
+      return createErrorResponse('Too many login attempts. Please try again later.', 429);
+    }
+
     await connectDB();
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
       return createErrorResponse('Invalid credentials', 401);

@@ -19,15 +19,29 @@ export async function PATCH(
       return createErrorResponse('Invalid user ID', 400);
     }
 
-    const body = await request.json();
-    const { name, role, password } = body;
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
+
+    const { name, role, password } = body ?? {};
 
     if (role !== undefined && role !== 'super_user' && role !== 'user') {
       return createErrorResponse('Invalid role. Must be super_user or user', 400);
     }
 
-    if (password !== undefined && password !== '' && (typeof password !== 'string' || password.length < 6)) {
-      return createErrorResponse('Password must be at least 6 characters', 400);
+    if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 100)) {
+      return createErrorResponse('Name must be a non-empty string of at most 100 characters', 400);
+    }
+
+    if (
+      password !== undefined &&
+      password !== '' &&
+      (typeof password !== 'string' || password.length < 6 || password.length > 128)
+    ) {
+      return createErrorResponse('Password must be between 6 and 128 characters', 400);
     }
 
     await connectDB();
@@ -52,11 +66,11 @@ export async function PATCH(
       targetUser.role = role;
     }
 
-    if (name !== undefined && String(name).trim()) {
-      targetUser.name = String(name).trim();
+    if (typeof name === 'string' && name.trim()) {
+      targetUser.name = name.trim();
     }
 
-    if (password) {
+    if (typeof password === 'string' && password.length > 0) {
       targetUser.password = await hashPassword(password);
     }
 

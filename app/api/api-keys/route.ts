@@ -9,7 +9,14 @@ import {
   createSuccessResponse,
 } from '@/lib/middleware';
 
-// GET all shared API keys (accessible by all authenticated users)
+function maskApiKey(key: string): string {
+  if (key.length <= 12) {
+    return `${key.slice(0, 3)}••••••••`;
+  }
+  return `${key.slice(0, 7)}••••••••${key.slice(-4)}`;
+}
+
+// GET all shared API keys (accessible by all authenticated users; raw key masked for regular users)
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateUser(request);
@@ -22,9 +29,18 @@ export async function GET(request: NextRequest) {
     const apiKeys = await ApiKey.find()
       .populate('userId', 'name email')
       .select('-__v')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
-    return createSuccessResponse({ apiKeys });
+    const sanitizedKeys =
+      auth.role === 'super_user'
+        ? apiKeys
+        : apiKeys.map((item: any) => ({
+            ...item,
+            key: typeof item.key === 'string' ? maskApiKey(item.key) : '••••••••',
+          }));
+
+    return createSuccessResponse({ apiKeys: sanitizedKeys });
   } catch (error) {
     console.error('Get API keys error:', error);
     return createErrorResponse('Internal server error', 500);
@@ -37,10 +53,22 @@ export async function POST(request: NextRequest) {
     const auth = await requireSuperUser(request);
     if (auth.error) return auth.error;
 
-    const { name } = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return createErrorResponse('Invalid request body', 400);
+    }
 
-    if (!name || !String(name).trim()) {
+    const { name } = body ?? {};
+
+    if (typeof name !== 'string' || !name.trim()) {
       return createErrorResponse('API key name is required', 400);
+    }
+
+    const trimmedName = name.trim();
+    if (trimmedName.length > 100) {
+      return createErrorResponse('API key name must be at most 100 characters', 400);
     }
 
     await connectDB();
@@ -48,7 +76,7 @@ export async function POST(request: NextRequest) {
     const key = generateApiKey();
 
     const apiKey = await ApiKey.create({
-      name: String(name).trim(),
+      name: trimmedName,
       key,
       userId: auth.user.userId,
       isActive: true,
